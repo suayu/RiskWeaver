@@ -87,7 +87,7 @@ def select_scenes(manifest, count=100, seed=42):
 
 def group_overrides(group, policy='idm',seed=42,steps=400,model='qwen3.8-flash',models=None):
     """画像两组共享求解器、预算、连续修正和候选扩展设置；只切换画像链路。"""
-    if group not in GROUPS or policy not in ('idm','rl') or not 1<=steps<=400:
+    if group not in GROUPS or policy not in ('idm','rl','frenet','mpc','diffusion_planner') or not 1<=steps<=400:
         raise ValueError('unsupported E1 configuration')
     shared=[f'sim.seed={seed}',f'sim.policy={policy}',f'sim.steps={steps}',
         'sim.visualize=true','sim.lightweight=true','sim.llm.attack_mode=trajectory_only',

@@ -64,7 +64,7 @@ class Simulator:
     - waymo_ctrl_sim: Waymo Open Dataset simulation environments with reactive CtRL-Sim agents
     - waymo_log_replay: Waymo Open Dataset simulation environments with log-replay agents.
     """
-    def __init__(self, cfg):
+    def __init__(self, cfg, *, initialize_llm=True):
         """ Initialize simulator."""
         self.cfg = cfg
         self.mode = self.cfg.sim.mode
@@ -168,7 +168,7 @@ class Simulator:
             model_names=llm_model_names,
             use_multimodal=use_multimodal,
             attack_mode=attack_mode,
-        )
+        ) if initialize_llm else None
         self.action_map = get_action_value_tensor()
         # tracks state of all objects during simulation
         self.data_dict = {}

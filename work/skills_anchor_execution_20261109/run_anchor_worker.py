@@ -188,10 +188,12 @@ def main():
     parser.add_argument("--witness-max-accel-mps2", type=float)
     args, rest = parser.parse_known_args()
     required = {"--skills": "on", "--skill-level": "full", "--incremental-skills": "on",
-                "--group": "riskweaver_profile_off", "--policy": "idm"}
+                "--group": "riskweaver_profile_off"}
+    if rest.count("--policy") != 1 or rest[rest.index("--policy")+1:rest.index("--policy")+2] not in (["idm"], ["frenet"], ["mpc"], ["diffusion_planner"]):
+        parser.error("unsupported BEV ego policy")
     if any(rest.count(flag) != 1 or rest[rest.index(flag)+1:rest.index(flag)+2] != [value]
            for flag, value in required.items()):
-        parser.error("the anchor worker requires the full Skills IDM configuration")
+        parser.error("the anchor worker requires the full Skills configuration")
     if args.interpolation_cpu and args.anchor_backend != "interpolation":
         parser.error("--interpolation-cpu requires interpolation")
     if args.witness_max_accel_mps2 is not None and not 2. < args.witness_max_accel_mps2 <= 6.:

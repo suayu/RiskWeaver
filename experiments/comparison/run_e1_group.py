@@ -50,7 +50,7 @@ def prediction_record(joint):
         'metadata':joint.metadata}
 
 
-def run_episode(env,policy,index,global_index,args,forecaster=None):
+def run_episode(env,policy,index,global_index,args,forecaster=None, *, traffic_replay=None):
     """所有组使用同一实际状态指标；算法失败保留已发生的执行和碰撞。"""
     out=args.output_dir/'movies'/f'scenario_{global_index:03d}'
     out.mkdir(parents=True,exist_ok=False)
@@ -66,7 +66,7 @@ def run_episode(env,policy,index,global_index,args,forecaster=None):
     observer.reset()
     terminal={'collision':False,'off_route':False,'completed':False,'progress':0.}
     generator=None
-    if args.group in PROFILE_GROUPS:
+    if args.group in PROFILE_GROUPS and traffic_replay is None:
         # 不让跨场景的模块全局记忆随 GPU 分片顺序变化。
         import scenario_generator
         scenario_generator._POLICY_ATTACK_MEMORY.clear()
@@ -96,6 +96,8 @@ def run_episode(env,policy,index,global_index,args,forecaster=None):
     while count < args.steps:
         expect=forecaster is not None or args.group!='scenario_dreamer'
         try:
+            if traffic_replay is not None:
+                traffic_replay.prepare_obstacles(env)
             observer.begin_frame(env,expect_joint_prediction=expect)
             passive_frame = passive_pending
             passive_pending = False
@@ -107,7 +109,9 @@ def run_episode(env,policy,index,global_index,args,forecaster=None):
                 if generator._episode_planner_service_failures > prior_service_failures:
                     # 生成器已经丢弃失败回复并处理熔断；保留事件，继续实际仿真。
                     trace.append({'kind': 'planner_service_degraded', 'step': int(env.current_step)})
-            if controller is not None:
+            if traffic_replay is not None:
+                joint=traffic_replay.inject(env)
+            elif controller is not None:
                 offset=0 if cache is None else env.current_step-cache.source_step
                 active=set(np.flatnonzero(env.agent_active))
                 if cache is not None and controller.remaining_optimization_seconds<=0:
@@ -310,6 +314,8 @@ def run_episode(env,policy,index,global_index,args,forecaster=None):
     result['reachable_area_gate_enabled'] = bool(getattr(env.cfg.sim, 'reachable_area_gate_enabled', True))
     result['rejected_attack_attempts'] = rejected_attempts
     result['rejected_attack_attempt_count'] = len(rejected_attempts)
+    if hasattr(policy, 'telemetry'):
+        dump_json(out/'ego_planning.json', policy.telemetry)
     result=sanitize_nonfinite(result)
     dump_json(out/'attempt_result.json',result)
     return result
@@ -320,7 +326,7 @@ def main():
     parser.add_argument('--group',choices=GROUPS,required=True)
     parser.add_argument('--manifest',type=Path,required=True)
     parser.add_argument('--output-dir',type=Path,required=True)
-    parser.add_argument('--policy',choices=('idm','rl'),default='idm')
+    parser.add_argument('--policy',choices=('idm','rl','frenet','mpc','diffusion_planner'),default='idm')
     parser.add_argument('--seed',type=int,default=42)
     parser.add_argument('--steps',type=int,default=400)
     parser.add_argument('--model',default='qwen3.8-flash')
@@ -360,7 +366,8 @@ def main():
             dump_json(args.stop_file or args.output_dir/'STOP_LLM_SERVICE.json',{'reason':'frozen_pool_unavailable'})
             raise RuntimeError('frozen_pool_unavailable')
         env.test_files=list(map(str,files))
-        policy=IDMPolicy(cfg,env) if args.policy=='idm' else __import__('policies.rl_policy',fromlist=['RLPolicy']).RLPolicy(cfg.sim)
+        from policies.ego_planners import build_policy
+        policy=build_policy(args.policy,cfg,env)
         forecaster=None
         source=('ctrl_sim_rollout' if args.group in ('safe_sim','scenario_dreamer') else 'native') if args.evaluation_source=='method_default' else args.evaluation_source
         if source=='ctrl_sim_rollout':
