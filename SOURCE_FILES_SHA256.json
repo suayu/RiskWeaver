@@ -5724,5 +5724,16 @@
   "policies/ego_planners.py": "e8e6ea9f6b1eb580c11d8ed7694e597d16ca7eee551e0036a901d12b349bd4b7",
   "scripts/prepare_ego_diffusion_assets.sh": "9b781eeedebbfa4b1ef8d091b86d67342051d1bfe77afbcb516ef93d318ef03a",
   "tests/comparison/test_bev_ego_recovery.py": "da0cd0e9e7c996448f9e9bde2d254322206f392a405e6249f335eefc3121d50d",
-  "experiments/comparison/run_ego_pairs.py": "fa7f7289f0d7459741d7ec679e13982c66294cdc3a0eb605beac599779786cea"
+  "experiments/comparison/run_ego_pairs.py": "fa7f7289f0d7459741d7ec679e13982c66294cdc3a0eb605beac599779786cea",
+  "experiments/diffusion_anchor_training/README.md": "9869f47d535a51938c40d5a26207025119b2501eeb7b98f0d8a58bf93bd1c105",
+  "experiments/diffusion_anchor_training/anchor_aux.py": "53f73e94603107067b016d08e75f9e511e7bab177f063979104c8a4951f1c6a2",
+  "experiments/diffusion_anchor_training/closed_loop/training_kernel.py": "3787b9090ee86fe233a6044722af9f7267b157c81ee6a062fa95ac00b004b7a1",
+  "experiments/diffusion_anchor_training/closed_loop/worker.py": "a67bc3390b5c6e52d0814ef8a460a423c8d3d404a6b61d5520873105bc9f0cb2",
+  "experiments/diffusion_anchor_training/data/build_balanced.py": "8e13f3c8ac4fc1f70542b495cbe0221f7a62b9568853302b5bbec0ab1a9d921f",
+  "experiments/diffusion_anchor_training/data/generate.py": "1ae91799b53fbc74b0bfce60cdcf72d1c1f2b27b9c96c54868b757fbbab7eb0c",
+  "experiments/diffusion_anchor_training/data/generate_dedup.py": "3c7c5b918ad2f341231f249057f2ef47add4e809dce76362eebbbc87f77a8b9a",
+  "experiments/diffusion_anchor_training/formal_train.py": "ebffb1eb0d6b71080f2d5e2317ac4f10ded57188b1b5752173844fc5d309b3e6",
+  "experiments/diffusion_anchor_training/paired_train.py": "65badb27d5db3033fd2dbc50570230ed353436530566803a9b55a7b2f5df378c",
+  "experiments/diffusion_anchor_training/run_training.sh": "f4b006d8164f1e5c5c44f689cb065d4ceba6fc87ad0222bb051cac32a220744f",
+  "experiments/diffusion_anchor_training/stage2_train.py": "3787b9090ee86fe233a6044722af9f7267b157c81ee6a062fa95ac00b004b7a1"
 }
