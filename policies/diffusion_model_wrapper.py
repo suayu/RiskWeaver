@@ -78,10 +78,13 @@ class DiffusionModelWrapper:
         anchor_phase_weights=(0.75, 1.25, 1.75),
         anchor_candidate_score_weight=0.25,
         capture_candidate_trajectories=False,
+        trained_anchor_checkpoint=None,
     ):
         self.safe_sim_root = Path(safe_sim_root).expanduser().resolve()
         self.config_path = Path(config_path).expanduser().resolve()
         self.checkpoint_path = Path(checkpoint_path).expanduser().resolve()
+        self.trained_anchor_checkpoint = trained_anchor_checkpoint
+        self._trained_anchor_refiner = None
         self._validate_paths()
         self._install_safe_sim_import_paths()
 
@@ -800,6 +803,19 @@ class DiffusionModelWrapper:
         if perf is not None:
             perf["model_sampling_s"] = self._perf_stop(sampling_start)
             selection_start = self._perf_start()
+        trained_details = None
+        if (getattr(self, "trained_anchor_checkpoint", None) and self.guidance_mode == "llm_joint"
+                and attack_intent is not None and target_id is not None):
+            # 首次使用时加载，背景交通和无锚点预测沿用官方模型。
+            if self._trained_anchor_refiner is None:
+                from policies.trained_anchor_refiner import TrainedAnchorRefiner
+                self._trained_anchor_refiner = TrainedAnchorRefiner(
+                    self.trained_anchor_checkpoint, self.checkpoint_path, self.device
+                )
+            action, trained_details = self._trained_anchor_refiner.refine(
+                policy_net, frame, safe_batch, model_batch, action, info, attack_intent,
+                self.anchor_interval_seconds,
+            )
         action, joint_sample_index = self._select_joint_guided_action(
             policy_net,
             model_batch,
@@ -893,6 +909,9 @@ class DiffusionModelWrapper:
                 "anchor_time_source": anchor_metadata.get("time_source"),
                 "anchor_phase_weights": anchor_metadata.get("phase_weights"),
                 "anchor_satisfaction": self._last_anchor_audit,
+                "trained_anchor_adapter": (
+                    self._trained_anchor_refiner.audit(action, trained_details) if trained_details is not None else None
+                ),
                 "mixed_precision": self.mixed_precision,
                 "multi_gpu_devices": [str(device) for device, _ in self.policy_replicas],
                 "far_agent_mode": self.far_agent_mode,

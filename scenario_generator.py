@@ -152,6 +152,13 @@ class AdversarialScenarioGenerator:
         attack_window_expired = current_t >= (
             self.last_attack_frame + self.attack_duration
         )
+        # 跨周期记忆先结算再查询；默认 A 路径不变。
+        memory = getattr(getattr(self,'skills_planner',None),'memory',None)
+        progress = memory.observe_env(env) if memory is not None else None
+        if progress and self.skills_planner.program_mode in ('C','D'):
+            attack_window_expired = True
+        if attack_window_expired and memory is not None:
+            memory.settle(progress or 'expired')
         if attack_window_expired and getattr(env, "attack_intent", None) is not None:
             # 观测窗口与控制开关独立：off 模式仍需结算真实危险度。
             self._finish_iterative_window()
@@ -182,6 +189,8 @@ class AdversarialScenarioGenerator:
                 self.planning_scheduler.record_query(current_t,decision)
                 trace=getattr(self,'query_trace',None)
                 if trace is not None:trace.append(dict(kind='planning_trigger',step=int(current_t),mode='event',**decision))
+        if memory is not None and self.skills_planner.program_mode in ('C','D'):
+            query_due = (query_due or bool(progress)) and attack_window_expired and env.current_step>=memory.next_query
         if query_due:
             print(f"[Adversarial Generator] Planning attack at step {current_t}")
             if self._llm_call_times >= self._max_call_times:
@@ -231,6 +240,7 @@ class AdversarialScenarioGenerator:
             scene_image = env.render_llm_scene_image(agent_ids=planning_agent_ids)
 
         # 3. 每次攻击只抽取一条自然语言需求，避免冲突指令共同约束同一计划。
+        env.rejected_skill_anchors = []
         selected_instruction = self._sample_user_instruction()
         if selected_instruction:
             print(f"[对抗场景生成器] 本次攻击使用的自然语言指令：{selected_instruction[0]}")
@@ -271,6 +281,14 @@ class AdversarialScenarioGenerator:
             context = self.profile_pipeline.context(env, self._iterative_stage) if self.profile_enabled else None
             attack_plan = self.skills_planner.plan(self.llm_planner, env, env_state,
                 selected_instruction, profile_context=context, scene_image=scene_image)
+            # 仅展示已通过候选校验且非终选的锚点，不影响仿真状态。
+            if bool(getattr(getattr(self.cfg.sim,'visualization',None),'show_rejected_skill_anchors',False)):
+                catalog = (getattr(self.llm_planner,'last_trace',None) or {}).get('context',{})
+                selected_id = (attack_plan or {}).get('candidate_id')
+                env.rejected_skill_anchors = [
+                    (c.get('candidate_origin','general'),c['anchors'])
+                    for c in catalog.get('candidates',[]) if c['candidate_id'] != selected_id
+                ]
             if self.profile_pipeline is not None:
                 self.profile_pipeline.planned(attack_plan, bool(getattr(self.llm_planner, 'last_request_failed', False)))
         elif self.profile_enabled:
@@ -428,6 +446,9 @@ class AdversarialScenarioGenerator:
         self.attack_duration = int(attack_plan.get("duration", 10))
         env.attack_intent["request_id"] = attack_plan.get("request_id")
         env.attack_intent["duration"] = self.attack_duration
+        memory = getattr(self.skills_planner,'memory',None)
+        if memory is not None:
+            env.attack_intent['plan_id']=memory.commit(env,attack_plan)
         if self.profile_enabled and self.profile_pipeline.pending:
             self.profile_pipeline.pending['accepted'] = True
             env.attack_intent['profile_guided'] = True

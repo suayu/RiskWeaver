@@ -1,6 +1,7 @@
 {
   "version": "skills-v1-dev-20261020+rag-v1+45m-events-v1",
   "files": {
+    "rw-multicycle/SKILL.md": "7f41a62c5e418a6454efde7e0dc4e005ce2af6011cccebbdbb9dae13d4a46963",
     "rw-benchmark/SKILL.md": "06b052c6176212ab87010ff902c0f13e071e2f2c2b152861ec1cdb9e9aae4a72",
     "rw-dynamic-attack/SKILL.md": "42a2325cbf8b1feffc7f4055cf6a1e2f727c88b08b425804fe98fd163203d783",
     "rw-plan-repair/SKILL.md": "2088d239175223d711906b9394f9906c209e3040207dc6e2fd39816dedf8f449",

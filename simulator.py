@@ -96,6 +96,7 @@ class Simulator:
                 safe_sim_root=traffic_cfg.safe_sim_root,
                 config_path=traffic_cfg.config_path,
                 checkpoint_path=traffic_cfg.checkpoint_path,
+                trained_anchor_checkpoint=traffic_cfg.get("trained_anchor_checkpoint"),
                 device=traffic_cfg.device,
                 history_frames=traffic_cfg.history_frames,
                 prediction_horizon=traffic_cfg.prediction_horizon,
@@ -191,6 +192,7 @@ class Simulator:
         self.pending_joint_trajectory = None
         self.latest_diffusion_candidate_trajectories = []
         self.attack_intent = None
+        self.rejected_skill_anchors = []
         # 仅在攻击结束后加入；当前首次攻击仍接受常规动力学检查。
         self.previously_attacked_agent_ids = set()
         # 静态障碍物只通过统一包装器访问，避免上层规划器依赖具体仿真器 API。
@@ -486,6 +488,7 @@ class Simulator:
             history.add(int(self.attack_intent['target_id']))
             self.previously_attacked_agent_ids = history
         self.attack_intent = None
+        self.rejected_skill_anchors = []
 
     def apply_obstacle_plan(self, placements, max_groups=2):
         """将已转换为全局坐标的抽象障碍物计划交给统一包装器执行。"""
@@ -899,6 +902,7 @@ class Simulator:
         self._cached_joint_trajectory = None
         self._cached_attack_key = None
         self.attack_intent = None
+        self.rejected_skill_anchors = []
         self.previously_attacked_agent_ids = set()
         # 障碍物不跨场景保留；clear 会同时释放对应的后端对象。
         self.obstacle_wrapper.clear()
@@ -1040,6 +1044,12 @@ class Simulator:
         visualization_cfg = self.cfg.sim.get('visualization', {})
         # 可视化开关只控制绘图，不修改 LLM 意图或 Safe-Sim 闭环推理数据。
         show_llm_anchors = bool(visualization_cfg.get('show_llm_anchors', True))
+        rejected_skill_anchors = []
+        if visualization_cfg.get('show_rejected_skill_anchors', False):
+            rejected_skill_anchors = [
+                (origin, normalize_route(np.asarray(points,dtype=np.float32), normalize_dict=self.local_frame))
+                for origin, points in getattr(self,'rejected_skill_anchors',[])
+            ]
         show_diffusion_trajectory = bool(
             visualization_cfg.get('show_diffusion_trajectory', True)
         )
@@ -1064,6 +1074,7 @@ class Simulator:
             active_agent_ids=agent_active_indices,  # 传递活跃交通参与者的全局编号
             static_obstacles=static_obstacles,
             show_llm_anchors=show_llm_anchors,
+            rejected_skill_anchors=rejected_skill_anchors,
             show_diffusion_trajectory=show_diffusion_trajectory,
             diffusion_candidate_trajectories=diffusion_candidate_trajectories,
             show_diffusion_candidates=show_diffusion_candidates,

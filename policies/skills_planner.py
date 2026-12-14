@@ -27,6 +27,14 @@ class SkillsAttackPlanner:
         self.budget=int(call_budget)
         self.calls=0
         self.seen=set()
+        # A 保持原排序协议，B 只注入场内记忆，C/D 使用独立动作协议。
+        self.program_mode=str(getattr(self.settings, 'program_mode', 'A'))
+        if self.program_mode not in ('A','B','C','D'):
+            raise ValueError('unknown skills program mode')
+        self.memory=None
+        if self.program_mode!='A':
+            from policies.attack_plan_memory import PlanMemory
+            self.memory=PlanMemory()
         if not 1<=self.limit<=64 or not 1<=self.fallback_limit<=self.limit or self.repairs not in (0,1):
             raise ValueError('invalid skills candidate/repair budget')
         # 默认关闭；仅技能路径补充当前事实，保留旧调用和原校验语义。
@@ -44,6 +52,7 @@ class SkillsAttackPlanner:
         """跨场景重置调用计数；拒绝响应身份仍由每次随机请求ID和快照哈希保证。"""
         self.calls=0
         self.seen.clear()
+        if self.memory is not None:self.memory.reset()
 
     def build_context(self,env,state,planner,profile_context=None):
         """画像关闭时绝不读取画像；目录扩展是独立开关，可做2×2消融。"""
@@ -118,7 +127,16 @@ class SkillsAttackPlanner:
         trace=dict(mode='skills_candidate_ranking',stage='context',api_calls_before=self.calls)
         planner.last_trace=trace
         try:
+            if self.memory is not None:
+                self.memory.observe_env(env)
+                if self.program_mode in ('C','D'):
+                    from policies.multicycle_skills import decision
+                    return decision(self,planner,env,state,instruction,trace,scene_image)
             context=self.build_context(env,state,planner,profile_context)
+            if self.memory is not None:
+                context['active_task_memory']=self.memory.context()
+                context['continuity_rule']='Prefer the still feasible unfinished task on the same actor. Use actual feedback; do not repeat finished steps. Justify a switch with observed evidence.'
+
             if self.source_fact_contract is not None:
                 context=self.source_fact_contract.prepare_context(state,context,env)
             rag=getattr(self,'rag_runtime',None)
@@ -128,6 +146,17 @@ class SkillsAttackPlanner:
                     trace['rag_failure']={'error_type':type(error).__name__}
                     raise
             trace['context']=context
+            # 空指令及纯空白保留原候选排序链路。
+            directed_active = (
+                getattr(self.settings,'directed_generation_enabled',False)
+                and any(isinstance(item,str) and item.strip()
+                        for item in ([instruction] if isinstance(instruction,str) else instruction or []))
+                and context['allow_dynamic']
+            )
+            if directed_active:
+                from policies.directed_skills_candidates import add_directed_candidates
+                add_directed_candidates(self,planner,env,state,context,instruction,scene_image,trace)
+                trace['context']=context
             if not context['candidates'] and not context.get('obstacle_candidates'):
                 trace.update(plan_validation='no_feasible_candidates',stage='no_candidate')
                 return dict(attack=False,attack_target_id=-1,strategy='none',anchors=[],reason='no_feasible_candidates')
@@ -153,6 +182,9 @@ class SkillsAttackPlanner:
                 prompt=('Rank this closed catalog of discrete adversarial intents. Return JSON only with exactly: request_id, state_hash, catalog_hash, ranking (candidate ID list best first), scene_analysis (concise text grounded in supplied metrics), candidate_reasons (object mapping EVERY ranked ID to a concrete reason), no_attack_reason (empty string when ranking nonempty). '+
                     ('Also include obstacle_candidate_id (listed ID or null); it must be compatible with the first dynamic choice. ' if planner.use_obstacles else 'No obstacle fields. ')+
                     'Copy the three identity strings. No dense trajectories, controls or invented IDs. Rank one or more feasible probes if supplied evidence supports interaction; cold start is uncertainty, not automatic refusal. Empty ranking requires a concrete nonempty no_attack_reason. Background safety and dynamics are mandatory.\n'+json.dumps(payload,ensure_ascii=False,allow_nan=False))
+                if directed_active:
+                    # 两组共享同一终选规则，方向标签用于溯源而非强制优先。
+                    prompt='Compare both candidate groups for the current simulated scene and request. '+prompt
                 trace.setdefault('requests',[]).append(dict(repair=repair,prompt=prompt))
                 self.calls+=1
                 try:
@@ -231,8 +263,8 @@ class SkillsAttackPlanner:
         required={'request_id','state_hash','catalog_hash','ranking','scene_analysis','candidate_reasons','no_attack_reason'}
         if obstacles:required.add('obstacle_candidate_id')
         if not isinstance(response,dict) or set(response)!=required:raise ValueError('skills_schema_fields')
-        # 场景18复验暂时停用回传标识比较；保留字段、请求快照及候选校验，便于对照。
-        # if any(response[k]!=v for k,v in [('request_id',request_id),('state_hash',state_hash),('catalog_hash',catalog_hash)]):raise ValueError('skills_identity_mismatch')
+        # 场景18临时对照已结束；所有新请求统一核对身份，避免旧回复串入本轮。
+        if any(response[k]!=v for k,v in [('request_id',request_id),('state_hash',state_hash),('catalog_hash',catalog_hash)]):raise ValueError('skills_identity_mismatch')
         ranking=response['ranking'];reasons=response['candidate_reasons']
         if not isinstance(ranking,list) or any(not isinstance(x,str) for x in ranking) or len(set(ranking))!=len(ranking) or not set(ranking)<=set(catalog):raise ValueError('skills_ranking_not_catalog')
         if not isinstance(reasons,dict) or set(reasons)!=set(ranking) or any(not isinstance(v,str) or not v.strip() for v in reasons.values()):raise ValueError('skills_missing_candidate_reasons')

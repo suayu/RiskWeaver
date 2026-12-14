@@ -98,7 +98,11 @@ def compute(request):
     # 官方曲线坐标转换不能处理所有顶点都在投影域外的大障碍。
     # 裁剪至比可行走廊更宽的计算域，保留所有可能与自车相交的部分。
     def occupancy_shape(c,y,l,w):
-        poly=Polygon(Rectangle(float(l),float(w),np.asarray(c),float(y)).vertices)
+        # CommonRoad 只接受有限角度区间；用等价朝向构造同一矩形。
+        yaw = float(y)
+        if not -np.pi <= yaw <= np.pi:
+            yaw = float(np.arctan2(np.sin(yaw), np.cos(yaw)))
+        poly=Polygon(Rectangle(float(l),float(w),np.asarray(c),yaw).vertices)
         clipped=poly.intersection(envelope)
         if clipped.is_empty:return None
         pieces=[clipped] if clipped.geom_type=='Polygon' else list(clipped.geoms)

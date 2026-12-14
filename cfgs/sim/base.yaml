@@ -39,6 +39,7 @@ movie_path: ${project_root}/movies # path to save visualization movies
 visualization:
   show_llm_anchors: True # 是否绘制 LLM 生成的稀疏轨迹锚点
   show_diffusion_trajectory: True # 是否绘制 Safe-Sim 生成的攻击者未来细化轨迹
+  show_rejected_skill_anchors: false # 绘制已验收的落选 Skills 候选锚点
   show_diffusion_candidates: False # 是否绘制攻击目标的全部扩散候选路线（半透明）
 # 默认关闭的论文真实性审计；开启后按 SAFE-SIM 口径比较模拟轨迹与同场景真实轨迹。
 realism_audit:
@@ -72,6 +73,8 @@ traffic_model:
   safe_sim_root: ${project_root}/safe-sim
   config_path: ${sim.traffic_model.safe_sim_root}/safesim_checkpoints/safesim_fut32/test/run0/config.json
   checkpoint_path: ${sim.traffic_model.safe_sim_root}/safesim_checkpoints/safesim_fut32/test/run0/checkpoints/iter70000.ckpt
+  # 轨迹细化的默认锚点适配器，设为 null 可运行官方基线。
+  trained_anchor_checkpoint: ${project_root}/checkpoints/riskweaver_anchor_v3_20261208/adapter.pt
   device: cuda:0
   history_frames: 11 # 权重所需历史帧数加当前帧
   prediction_horizon: 32
@@ -191,6 +194,8 @@ llm:
     root: null
     level: full # none / protocol / analysis / full，供消融使用
     candidate_expansion_enabled: false # 与知识注入独立进行2×2消融
+    program_mode: A # 动态 Skills：A 原版，B 记忆，C 模板，D 自主组合
+    directed_generation_enabled: false # 原文引导额外生成定向候选
     max_candidates: 24
     fallback_candidates: 6
     max_repairs: 1 # 在全场原有调用预算内修复一次schema
@@ -202,9 +207,9 @@ llm:
     mode: single # single / conditional_critic / parallel_arbiter / parallel_memory
     timeout_seconds: 60
     memory_path: null # 仅 parallel_memory 读取冻结的离线复盘知识库
-  # 百炼按规划器中的活动候选池自动回退；正式对照可显式固定单模型。
-  provider: dashscope
-  model_name: qwen-plus
+  # 主流程默认使用 DeepSeek 官方 API。
+  provider: deepseek
+  model_name: deepseek-flash
   model_names: null
   max_planning_calls: 30 # 实验按组固定调用预算，不随画像开关变化
   profile_candidate_dry_run: false # 仅画像候选预筛：记录候选与拒绝原因，不调用 LLM、不注入攻击

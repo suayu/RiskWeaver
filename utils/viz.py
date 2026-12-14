@@ -432,6 +432,7 @@ def render_state(
         show_diffusion_trajectory=True,
         diffusion_candidate_trajectories=None,
         show_diffusion_candidates=False,
+        rejected_skill_anchors=None,
     ):
     """ Renders the current state of the simulation and saves it as a PNG image."""
     global has_printed_save_fig_path
@@ -673,11 +674,21 @@ def render_state(
             s=8
         )
     # LLM 锚点与 Safe-Sim 细化轨迹分别受独立开关控制，不影响仿真状态。
+    # 落选锚点使用较小圆点，同组颜色固定。
+    anchor_styles = {"directed": ("tab:purple","Directed alternatives"),
+                     "general": ("tab:orange","General alternatives")}
+    anchor_marker_size = 9  # 选中与落选锚点使用同一大小
+    labeled = set()
+    for origin, points in rejected_skill_anchors or ():
+        color, label = anchor_styles[origin]
+        ax.scatter(points[:,0], points[:,1], marker="o", color=color, alpha=.6,
+                   s=anchor_marker_size, zorder=29, label=label if origin not in labeled else None)
+        labeled.add(origin)
     if show_llm_anchors and anchors is not None and len(anchors) > 0:
         anchors = np.asarray(anchors)
         ax.scatter(
             anchors[:, 0], anchors[:, 1], color='blue', label='LLM Anchors',
-            zorder=31, s=24,
+            zorder=31, s=anchor_marker_size,
         )
         ax.plot(anchors[:, 0], anchors[:, 1], color='blue', linestyle='--',
                 linewidth=1.2, zorder=30)
@@ -698,6 +709,8 @@ def render_state(
             label='Selected Safe-Sim Attack Trajectory', zorder=29, linewidth=2.2,
         )
 
+    if labeled:
+        ax.legend(loc="upper right", fontsize=6)
     plt.tight_layout()
     dpi = 100 if lightweight else 500
 

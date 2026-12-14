@@ -37,6 +37,8 @@ case "$provider" in
     ;;
   deepseek)
     : "${DEEPSEEK_API_KEY:?请先在 $env_file 设置 DEEPSEEK_API_KEY}"
+    # 使用官方端点，避免继承其他环境的代理地址。
+    export DEEPSEEK_BASE_URL="https://api.deepseek.com/v1"
     export LLM_MODEL_NAME="${requested_model_name:-deepseek-flash}"
     ;;
   dashscope)
