@@ -17,6 +17,7 @@ class PlanMemory:
         self.last_tick = -1
         self.next_query = -1
         self.last_signature = None
+        self.last_rejection = None
 
     def close(self, reason):
         if self.task:
@@ -70,6 +71,12 @@ class PlanMemory:
             window_s=round(age, 3),
             anchor_error_m=round(math.dist(ref, states[i][:2]), 3),
         )
+        t["observed"] = True
+        if t.get("direct"):
+            # 自由动作无需命中旧原语。只回传测量，下一次模型决策负责判断语义完成。
+            fb.pop("condition", None)
+            t["feedback"] = fb
+            return None
         t["feedback"] = fb
         w["hits"] = w["hits"] + 1 if fb["condition"] else 0
         w["misses"] = w["misses"] + 1 if fb["anchor_error_m"] > 4 else 0
@@ -93,6 +100,20 @@ class PlanMemory:
             env.ego_state,
         )
 
+    def reject(self, request_id, tick, reason):
+        """只撤销当前请求，避免无引导的回退帧被记成执行进度。"""
+        t = self.task
+        if not self.window or not t or not request_id or request_id != t.get("request_id"):
+            return None
+        sent = int(tick) > self.window["tick"]
+        status = "interrupted" if sent else "not_executed"
+        if not sent:
+            t["attempts"] = max(0, t["attempts"] - 1)
+        self.last_rejection = dict(request_id=request_id, tick=int(tick), reason=reason, status=status)
+        t.update(phase="unfinished", last_window_end=status, rejection=self.last_rejection)
+        self.window = None
+        return status
+
     def settle(self, reason):
         if not self.window:
             return
@@ -102,6 +123,9 @@ class PlanMemory:
             self.close("unobserved")
             return
         t["last_window_end"] = reason
+        if t.get("direct"):
+            t["phase"] = "review"
+            return
         if w["confirmed"]:
             t["completed"].append(t["action"])
             t["remaining"] = t["remaining"][1:]
@@ -115,7 +139,10 @@ class PlanMemory:
             t["phase"] = "unfinished"
 
     def context(self):
-        return copy.deepcopy(dict(active=self.task, recent=self.history))
+        data = dict(active=self.task, recent=self.history)
+        if self.last_rejection:
+            data["last_rejection"] = self.last_rejection
+        return copy.deepcopy(data)
 
     def commit(self, env, plan):
         # 只在仿真入口采用了新计划后登记。需下一帧真实回读才会产生进度。
@@ -128,6 +155,10 @@ class PlanMemory:
         steps = spec["steps"]
         t = self.task
         tick = int(env.current_step)
+        direct = spec.get("source") == "llm" and "expected_relation" in spec
+        if direct and t and spec.get("decision") == "NEW":
+            self.close("replaced")
+            t = None
         if t and actor != t["actor"]:
             self.close("switch: " + plan.get("reason", "")[:120])
             t = None
@@ -155,6 +186,11 @@ class PlanMemory:
             last_anchors=plan["anchors"],
             request_id=plan["request_id"],
         )
+        if direct:
+            t.update(direct=True, program=copy.deepcopy(spec), observed=False)
+            # 不让上一窗口的反馈与结束原因冒充当前动作的执行证据。
+            for key in ("feedback", "last_window_end", "rejection"):
+                t.pop(key, None)
         self.window = dict(
             tick=tick, anchors=plan["anchors"], hits=0, misses=0, confirmed=False
         )

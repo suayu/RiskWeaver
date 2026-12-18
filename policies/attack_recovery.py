@@ -7,6 +7,12 @@ def cancel_attempt(env, generator, trace, reason):
     intent = env.attack_intent or {}
     event = dict(kind="attack_attempt_rejected", step=int(env.current_step), reason=reason,
                  request_id=intent.get("request_id"), target_id=intent.get("target_id"))
+    # 在回退到匀速帧之前撤销请求，晚到的拒绝不能结算另一辆车的窗口。
+    memory = getattr(getattr(generator, "skills_planner", None), "memory", None)
+    if memory is not None and hasattr(memory, "reject"):
+        status = memory.reject(event["request_id"], env.current_step, reason)
+        if status:
+            event["execution_status"] = status
     trace.append(event)
     runtime = getattr(generator, "rag_runtime", None)
     if runtime is not None:

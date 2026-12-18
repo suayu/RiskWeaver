@@ -12,7 +12,8 @@
     "rw-current-fact-reasoning/SKILL.md": "fa3e48c05aa2dee8d86de218843c377722b9ca214a17927b1da248aaafdfade6",
     "rw-case-evidence/SKILL.md": "c7a280fbc48876444841fd639fba8e231e193bb7ca43bdd82dee10155cd35d76",
     "rw-source-facts/SKILL.md": "775ae8d2016279ca57c947987ea7791a96dfd050627e47231492268f1419d5e5",
-    "rw-static-fallback/SKILL.md": "ef0fc1cdad67e2ebeb0dceb12ab596336ae1b0fda458ed74d9bc41ce48d2311e"
+    "rw-static-fallback/SKILL.md": "ef0fc1cdad67e2ebeb0dceb12ab596336ae1b0fda458ed74d9bc41ce48d2311e",
+    "rw-d3/SKILL.md": "aa7a8c2bc5e674d4e3ad66545021fa4efbf417db7db727055e34c6b93c58ef63"
   },
   "evidence_status": "implementation_pending_validation"
 }

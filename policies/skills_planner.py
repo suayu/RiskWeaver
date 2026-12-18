@@ -29,7 +29,7 @@ class SkillsAttackPlanner:
         self.seen=set()
         # A 保持原排序协议，B 只注入场内记忆，C/D 使用独立动作协议。
         self.program_mode=str(getattr(self.settings, 'program_mode', 'A'))
-        if self.program_mode not in ('A','B','C','D'):
+        if self.program_mode not in ('A','B','C','D','D3'):
             raise ValueError('unknown skills program mode')
         self.memory=None
         if self.program_mode!='A':
@@ -129,6 +129,10 @@ class SkillsAttackPlanner:
         try:
             if self.memory is not None:
                 self.memory.observe_env(env)
+                # D3 不建立规则动作目录，由模型一次提出并选择方案。
+                if self.program_mode=='D3':
+                    from policies.llm_motion import decision
+                    return decision(self,planner,env,state,instruction,trace,scene_image)
                 if self.program_mode in ('C','D'):
                     from policies.multicycle_skills import decision
                     return decision(self,planner,env,state,instruction,trace,scene_image)

@@ -155,6 +155,13 @@ class AdversarialScenarioGenerator:
         # 跨周期记忆先结算再查询；默认 A 路径不变。
         memory = getattr(getattr(self,'skills_planner',None),'memory',None)
         progress = memory.observe_env(env) if memory is not None else None
+        direct = memory is not None and self.skills_planner.program_mode=='D3'
+        if direct:
+            # 初次调度没有旧窗口。后续以实际存在的任务窗口控制重规划。
+            attack_window_expired = attack_window_expired or memory.window is None or bool(progress)
+            if (progress or (attack_window_expired and memory.window)) and getattr(self,'query_trace',None) is not None:
+                self.query_trace.append(dict(kind='program_progress',step=int(current_t),
+                                             reason=progress or 'expired',task=memory.context()))
         if progress and self.skills_planner.program_mode in ('C','D'):
             attack_window_expired = True
         if attack_window_expired and memory is not None:
@@ -191,6 +198,9 @@ class AdversarialScenarioGenerator:
                 if trace is not None:trace.append(dict(kind='planning_trigger',step=int(current_t),mode='event',**decision))
         if memory is not None and self.skills_planner.program_mode in ('C','D'):
             query_due = (query_due or bool(progress)) and attack_window_expired and env.current_step>=memory.next_query
+        if direct:
+            query_due = (attack_window_expired and current_t>=memory.next_query
+                         and (self.planning_trigger_mode!='event' or query_due or bool(progress)))
         if query_due:
             print(f"[Adversarial Generator] Planning attack at step {current_t}")
             if self._llm_call_times >= self._max_call_times:
@@ -204,7 +214,10 @@ class AdversarialScenarioGenerator:
             before_physical=physical.calls if physical is not None else None
             self.plan_and_inject(env)
             # event空目录检查不算真实模型调用；固定模式仍保留旧计数。
-            if self.planning_trigger_mode!='event' or before_physical is None or physical.calls>before_physical:
+            if direct:
+                # 无可见对象不计次，格式修复请求也纳入同一预算。
+                self._llm_call_times = self.skills_planner.calls
+            elif self.planning_trigger_mode!='event' or before_physical is None or physical.calls>before_physical:
                 self._llm_call_times += 1
             if self._llm_call_times >= self._max_call_times:
                 self._attacks_enabled = False
@@ -424,7 +437,6 @@ class AdversarialScenarioGenerator:
         if target_id == -1 or target_id is None:
             print("[对抗场景生成器] 攻击计划缺少有效目标编号，已跳过本次攻击。")
             return
-        self.last_attack_frame = env.current_step
         print("\n攻击计划:", attack_plan)
         print(f"[Adversarial Generator] Attack Plan: Target ID: {target_id}, Anchors: {anchors}, Strategy: {strategy}")
 
@@ -442,6 +454,7 @@ class AdversarialScenarioGenerator:
         self.llm_anchors = anchors
         self.diffusion_trajectory = None
         env.set_attack_intent(target_id=target_id, anchors=anchors, strategy=strategy)
+        self.last_attack_frame = env.current_step
         # 请求编号贯穿意图、扩散预测和真实执行，不将锚点当作连续控制。
         self.attack_duration = int(attack_plan.get("duration", 10))
         env.attack_intent["request_id"] = attack_plan.get("request_id")
