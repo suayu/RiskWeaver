@@ -26,7 +26,10 @@ def test_inactive_overlaps_are_not_counted():
 def test_actual_first_segment_crossing_is_rejected():
     states = np.array([[-4, 0, 0, 0, 0, 2, 2], [4, 0, 0, 0, 0, 2, 2]])
     with pytest.raises(NoSafeJointCandidate):
-        validate_execution_prefix(states, joint([[4, 0], [-4, 0]]), [])
+        validate_execution_prefix(states, joint([[4, 0], [-4, 0]]), [], check_background_pairs=True)
+    validate_execution_prefix(states, joint([[4, 0], [-4, 0]]), [], check_background_pairs=False)
+    with pytest.raises(NoSafeJointCandidate):
+        validate_execution_prefix(states, joint([[np.nan, 0], [-4, 0]]), [], check_background_pairs=False)
 
 
 def test_static_obstacle_checks_first_segment():

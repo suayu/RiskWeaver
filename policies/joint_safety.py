@@ -18,8 +18,8 @@ def obb_clearance(a, b):
     return np.max(np.abs(np.sum(axes*(b[...,:2]-a[...,:2])[...,None,:],axis=-1))-ra-rb,axis=-1)
 
 
-def safe_joint_candidates(positions, yaws, transforms, extents, margin=0.0):
-    """检查所有背景车对及相邻预测帧中点，保留联合样本一致性。"""
+def safe_joint_candidates(positions, yaws, transforms, extents, margin=0.0, *, check_background_pairs=False):
+    """默认仅检查联合样本数值。显式开启时额外检查背景车对和相邻帧中点。"""
     positions, yaws = np.asarray(positions), np.asarray(yaws)
     b,n,t,_ = positions.shape
     transforms,extents = np.asarray(transforms),np.asarray(extents)
@@ -31,6 +31,10 @@ def safe_joint_candidates(positions, yaws, transforms, extents, margin=0.0):
         raise ValueError("联合碰撞复核的变换或尺寸维度不匹配")
     world = np.einsum('bij,bntj->bnti',transforms[:,:2,:2],positions)+transforms[:,None,None,:2,2]
     angle = yaws[...,0]+np.arctan2(transforms[:,1,0],transforms[:,0,0])[:,None,None]
+    # 工具函数可显式做几何审计。RiskWeaver 运行入口默认只检查数据有效性。
+    if not check_background_pairs:
+        return (np.isfinite(world).all(axis=(0,2,3)) & np.isfinite(angle).all(axis=(0,2))
+                & np.isfinite(extents[:,:2]).all() & (extents[:,:2] > 0).all())
     if t > 1:
         midpoint = (world[:,:,1:]+world[:,:,:-1])*.5
         delta = np.arctan2(np.sin(angle[:,:,1:]-angle[:,:,:-1]),np.cos(angle[:,:,1:]-angle[:,:,:-1]))
@@ -46,7 +50,7 @@ def safe_joint_candidates(positions, yaws, transforms, extents, margin=0.0):
     return safe
 
 
-def validate_execution_prefix(states, joint, static_obstacles, check_background_pairs=True):
+def validate_execution_prefix(states, joint, static_obstacles, check_background_pairs=False):
     """执行前复核真实起点、首点及中点；不宣称连续扫掠体保证。"""
     if not len(joint.agent_ids):
         return
@@ -56,6 +60,10 @@ def validate_execution_prefix(states, joint, static_obstacles, check_background_
     positions = np.stack((current[:, :2], joint.positions_global[:, 0]), axis=1)[:, None]
     yaws = np.stack((current[:, 4], joint.yaws_global[:, 0, 0]), axis=1)[:, None, :, None]
     transforms = np.broadcast_to(np.eye(3), (len(current), 3, 3))
+    # 关闭车对筛查不会放过损坏的车身状态或无效的首个控制点。
+    if (not np.isfinite(positions).all() or not np.isfinite(yaws).all()
+            or not np.isfinite(current[:,5:7]).all() or (current[:,5:7] <= 0).any()):
+        raise NoSafeJointCandidate('执行前复核：非有限坐标、航向或无效车辆尺寸')
     # 已发生的背景车对碰撞继续记录，不作为自车攻击碰撞。
     pairs_safe = True
     if check_background_pairs:
@@ -65,7 +73,7 @@ def validate_execution_prefix(states, joint, static_obstacles, check_background_
                 if obb_clearance(initial[0], initial[1]) < 0:
                     continue
                 pairs_safe &= bool(safe_joint_candidates(
-                    positions[[i,j]], yaws[[i,j]], transforms[[i,j]], current[[i,j], 5:7])[0])
+                    positions[[i,j]], yaws[[i,j]], transforms[[i,j]], current[[i,j], 5:7], check_background_pairs=True)[0])
     if not pairs_safe:
         raise NoSafeJointCandidate('执行前复核：背景车辆在真实起点至首帧存在重叠或无效几何')
     if not len(static_obstacles):

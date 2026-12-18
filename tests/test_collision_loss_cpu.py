@@ -128,11 +128,26 @@ class CollisionLossTests(unittest.TestCase):
                 return state[...,1].square()
         net = SimpleNamespace(Loss_Calculater=Loss(),_prepare_guidance_data=lambda _:data)
         action = SimpleNamespace(positions=positions[:,0],yaws=yaws[:,0])
-        chosen,index = select(SimpleNamespace(guidance_enabled=True),net,{},action,dict(action_samples=dict(positions=positions,yaws=yaws)))
+        # 同一批轨迹只改变车对开关。关闭时允许有限低损失的重叠候选。
+        inputs = dict(action_samples=dict(positions=positions,yaws=yaws))
+        _, index = select(SimpleNamespace(guidance_enabled=True),net,{},action,inputs)
+        self.assertEqual(index,1)
+        enabled = SimpleNamespace(guidance_enabled=True,background_pair_check_enabled=True)
+        chosen,index = select(enabled,net,{},action,inputs)
         self.assertEqual(index,2)
         positions[1,2,:,1] = 0
         with self.assertRaises(NoSafeJointCandidate):
-            select(SimpleNamespace(guidance_enabled=True),net,{},action,dict(action_samples=dict(positions=positions,yaws=yaws)))
+            select(enabled,net,{},action,inputs)
+        # 复现七个候选全重叠。默认仍可选中，非有限输出不允许执行。
+        positions = torch.zeros(2,8,2,2)
+        data["world_from_agent"]=torch.eye(3).repeat(16,1,1)
+        inputs=dict(action_samples=dict(positions=positions,yaws=torch.zeros(2,8,2,1)))
+        self.assertEqual(select(SimpleNamespace(guidance_enabled=True),net,{},action,inputs)[1],1)
+        with self.assertRaisesRegex(NoSafeJointCandidate,"几何安全=0/7"):
+            select(enabled,net,{},action,inputs)
+        positions[0,:,0,0]=float("nan")
+        with self.assertRaisesRegex(NoSafeJointCandidate,"数据有效=0/7"):
+            select(SimpleNamespace(guidance_enabled=True),net,{},action,inputs)
 
 
 if __name__ == '__main__':

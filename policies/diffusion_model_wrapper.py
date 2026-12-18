@@ -79,10 +79,12 @@ class DiffusionModelWrapper:
         anchor_candidate_score_weight=0.25,
         capture_candidate_trajectories=False,
         trained_anchor_checkpoint=None,
+        background_pair_check_enabled=False,
     ):
         self.safe_sim_root = Path(safe_sim_root).expanduser().resolve()
         self.config_path = Path(config_path).expanduser().resolve()
         self.checkpoint_path = Path(checkpoint_path).expanduser().resolve()
+        self.background_pair_check_enabled = bool(background_pair_check_enabled)
         self.trained_anchor_checkpoint = trained_anchor_checkpoint
         self._trained_anchor_refiner = None
         self._validate_paths()
@@ -651,11 +653,13 @@ class DiffusionModelWrapper:
                     joint_scores = joint_scores - 0.05 * match
             joint_scores[0] = torch.inf
             raw_scores = joint_scores.detach().cpu().numpy().copy()
-            # 软损失最优仍可能碰撞，联合候选需再按真实 OBB 占用复核。
+            # 保留有限分数和车身数据校验，背景车对重叠仅在显式启用时筛除。
+            pairs = bool(getattr(self, "background_pair_check_enabled", False))
             safe = safe_joint_candidates(
                 positions.detach().cpu().numpy(), yaws.detach().cpu().numpy(),
                 guidance_data["world_from_agent"].detach().cpu().numpy(),
                 guidance_data["ego_extents"].detach().cpu().numpy(),
+                check_background_pairs=pairs,
             )
             joint_scores[~torch.as_tensor(safe,device=joint_scores.device)] = torch.inf
             if getattr(self, "anchor_drive_enabled", False) and anchor_tensors is not None:
@@ -666,7 +670,7 @@ class DiffusionModelWrapper:
                 weighted_mask = mask[:, None].to(distance.dtype) * weights[:, None]
                 denominator = weighted_mask.sum(dim=(0, 2)).clamp_min(1e-6)
                 anchor_scores = (distance * weighted_mask).sum(dim=(0, 2)) / denominator
-                # 硬安全门槛通过后，再按锚点完成度重排，避免语义收益覆盖安全拒绝。
+                # 在有效样本中按锚点完成度重排。
                 joint_scores = joint_scores + self.anchor_candidate_score_weight * anchor_scores
             if not bool(torch.isfinite(joint_scores).any()):
                 # 仅失败时冻结非敏感几何数据，便于离线复核坐标与碰撞根因。
@@ -678,7 +682,8 @@ class DiffusionModelWrapper:
                         transforms=guidance_data["world_from_agent"].detach().cpu().numpy(),
                         extents=guidance_data["ego_extents"].detach().cpu().numpy(),
                         scores=raw_scores, safe=safe)
-                raise NoSafeJointCandidate(f"联合候选拒绝：几何安全={int(safe[1:].sum())}/{num_samples-1}，有限评分={int(np.isfinite(raw_scores[1:]).sum())}/{num_samples-1}")
+                label = "几何安全" if pairs else "数据有效"
+                raise NoSafeJointCandidate(f"联合候选拒绝：{label}={int(safe[1:].sum())}/{num_samples-1}，有限评分={int(np.isfinite(raw_scores[1:]).sum())}/{num_samples-1}")
             selected_index = int(torch.argmin(joint_scores).item())
             if getattr(self, "anchor_drive_enabled", False) and anchor_tensors is not None:
                 selected_distance = distance[:, selected_index][mask]
@@ -891,6 +896,7 @@ class DiffusionModelWrapper:
                 "sample_step": self.sample_step,
                 "all_samples_available": "action_samples" in info,
                 "joint_sample_index": joint_sample_index,
+                "background_pair_check_enabled": bool(getattr(self, "background_pair_check_enabled", False)),
                 "candidate_trajectories_global": candidate_trajectories_global,
                 "guidance_mode": self.guidance_mode,
                 "guidance_enabled": self.guidance_enabled,

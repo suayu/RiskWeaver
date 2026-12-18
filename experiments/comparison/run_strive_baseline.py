@@ -87,12 +87,12 @@ def run_episode(env,policy,index,steps,out,args):
                        else empty_joint_prediction(env.current_step, int(round(6.0 / env.dt))))
                 current=env.data_dict['agent'][-1][joint.agent_ids]
                 safe=safe_joint_candidates(joint.positions_global[:,None],joint.yaws_global[:,None],
-                    np.broadcast_to(np.eye(3),(len(current),3,3)),current[:,5:7])
+                    np.broadcast_to(np.eye(3),(len(current),3,3)),current[:,5:7],check_background_pairs=True)
                 if not safe[0]:
                     raise NoSafeJointCandidate('STRIVE optimized background OBB collision or invalid geometry')
                 offset=0
             executing=slice_joint(joint,env.current_step,offset)
-            validate_execution_prefix(env.data_dict['agent'][-1],executing,env.get_scenario_frame().static_obstacles_global)
+            validate_execution_prefix(env.data_dict['agent'][-1],executing,env.get_scenario_frame().static_obstacles_global,check_background_pairs=True)
             env.inject_joint_trajectory(executing)
             if offset == 0 and len(joint.agent_ids):
                 plans += 1

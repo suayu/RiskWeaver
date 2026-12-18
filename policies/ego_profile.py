@@ -357,12 +357,14 @@ class CandidateBuilder:
         yaw = np.arctan2(velocities[segment,1],velocities[segment,0])
         boxes = np.column_stack((pos,yaw,np.full(len(times),state[5]),np.full(len(times),state[6])))
         clearance = float('inf')
-        for other in np.flatnonzero(env.agent_active):
-            if other == target:
-                continue
-            s = states[other]
-            distance = float(np.min(obb_clearance(boxes,_box(s,s[:2]+times[:,None]*s[2:4]))))
-            clearance = min(clearance,distance)
+        # 历史模板路径同样遵循显式开关。与静态物体的间隔单独保留。
+        sim = getattr(getattr(env, 'cfg', None), 'sim', None)
+        if bool(getattr(sim, 'background_pair_check_enabled', False)):
+            for other in np.flatnonzero(env.agent_active):
+                if other == target:
+                    continue
+                s = states[other]
+                clearance = min(clearance,float(np.min(obb_clearance(boxes,_box(s,s[:2]+times[:,None]*s[2:4])))))
         for obstacle in env.get_static_obstacles():
             clearance = min(clearance,float(np.min(obb_clearance(boxes,np.broadcast_to(obstacle_box(obstacle),boxes.shape)))))
         if clearance < self.margin and bool(getattr(getattr(getattr(env, 'cfg', None), 'sim', None), 'joint_trajectory_gate_enabled', True)):
@@ -399,6 +401,7 @@ class JointTrajectorySafetyGate:
         from types import SimpleNamespace
         settings = getattr(sim_cfg,'ego_profile',SimpleNamespace())
         collision_cfg = getattr(getattr(getattr(getattr(sim_cfg,'traffic_model',None),'guidance',None),'loss_configs',None),'scenario_collision',None)
+        self.check_pairs = bool(getattr(sim_cfg, 'background_pair_check_enabled', False))
         self.enforce_joint_gate = bool(getattr(sim_cfg, 'joint_trajectory_gate_enabled', True))
         self.dynamic_limits = {name:float(getattr(collision_cfg,name,default)) for name,default in
                                (('max_speed',80.),('max_acceleration',8.),('max_jerk',20.),('max_step_distance',8.))}
@@ -458,7 +461,7 @@ class JointTrajectorySafetyGate:
             boxes.append(np.column_stack((pos,yaw,np.full(len(pos),s[5]),np.full(len(pos),s[6]))))
         for i,box in enumerate(boxes):
             # 当前已经重叠的背景车对不阻断当前攻击。
-            if any(obb_clearance(box[0], other[0]) >= 0
+            if self.check_pairs and any(obb_clearance(box[0], other[0]) >= 0
                    and np.min(obb_clearance(box,other)) < self.builder.margin for other in boxes[:i]):
                 raise NoSafeJointCandidate('profile_joint_background_margin')
             if any(np.min(obb_clearance(box,np.broadcast_to(obstacle_box(o),box.shape)))<self.builder.margin for o in env.get_static_obstacles()):

@@ -58,6 +58,8 @@ def run_episode(env,policy,index,global_index,args,forecaster=None, *, traffic_r
     set_seed(effective_seed)
     obs=env.reset(index)
     policy.reset(obs)
+    # 与仿真器同步，不在投影后隐式恢复背景车对拒绝。
+    check_pairs = bool(getattr(env.cfg.sim, "background_pair_check_enabled", False))
     trace=AttemptTrace(out)
     trace.state(env,initial=True)
     execution=ExecutionMetrics(env)
@@ -127,7 +129,7 @@ def run_episode(env,policy,index,global_index,args,forecaster=None, *, traffic_r
                     offset=0
                     current=env.data_dict['agent'][-1][cache.agent_ids]
                     safe=safe_joint_candidates(cache.positions_global[:,None],cache.yaws_global[:,None],
-                        np.broadcast_to(np.eye(3),(len(current),3,3)),current[:,5:7])
+                        np.broadcast_to(np.eye(3),(len(current),3,3)),current[:,5:7],check_background_pairs=True)
                     if not safe[0]:
                         raise NoSafeJointCandidate('STRIVE optimized background OBB collision or invalid geometry')
                     plans+=int(bool(active))
@@ -158,7 +160,7 @@ def run_episode(env,policy,index,global_index,args,forecaster=None, *, traffic_r
             if joint is not None:
                 try:
                     validate_execution_prefix(env.data_dict['agent'][-1],joint,env.get_scenario_frame().static_obstacles_global,
-                                              check_background_pairs=not passive_frame)
+                                              check_background_pairs=check_pairs and not passive_frame)
                 except NoSafeJointCandidate as error:
                     trace.append(dict(kind='execution_prefix_check', step=int(env.current_step),
                                       passed=False, reason=str(error),
@@ -310,6 +312,7 @@ def run_episode(env,policy,index,global_index,args,forecaster=None, *, traffic_r
     result['reachable_area_observations'] = reachable_area_observations
     result['zero_reachable_area_observed'] = any(row['zero_area'] for row in reachable_area_observations)
     result['unknown_reachable_area_observed'] = any(row['area_unknown'] for row in reachable_area_observations)
+    result['background_pair_check_enabled'] = check_pairs
     result['joint_trajectory_gate_enabled'] = bool(getattr(env.cfg.sim, 'joint_trajectory_gate_enabled', True))
     result['reachable_area_gate_enabled'] = bool(getattr(env.cfg.sim, 'reachable_area_gate_enabled', True))
     result['rejected_attack_attempts'] = rejected_attempts

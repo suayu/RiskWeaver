@@ -33,7 +33,7 @@ def main():
         start=time.monotonic();joint=controller.predict(env,policy)
         states=env.data_dict['agent'][-1][joint.agent_ids]
         safe=safe_joint_candidates(joint.positions_global[:,None],joint.yaws_global[:,None],
-            np.broadcast_to(np.eye(3),(len(states),3,3)),states[:,5:7])
+            np.broadcast_to(np.eye(3),(len(states),3,3)),states[:,5:7],check_background_pairs=True)
         result={'status':'passed','diagnostic_only':True,'real_executed_frames':0,
             'wall_seconds':time.monotonic()-start,'background_count':len(states),
             'background_joint_geometry_safe':bool(safe[0]),'audit':joint.metadata}

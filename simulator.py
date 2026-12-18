@@ -93,6 +93,7 @@ class Simulator:
         if self.traffic_backend == 'safe_sim_diffusion':
             anchor_cfg = traffic_cfg.get('anchor_guidance')
             self.diffusion_controller = SafeSimDiffusionController(
+                background_pair_check_enabled=bool(getattr(self.cfg.sim, "background_pair_check_enabled", False)),
                 safe_sim_root=traffic_cfg.safe_sim_root,
                 config_path=traffic_cfg.config_path,
                 checkpoint_path=traffic_cfg.checkpoint_path,
@@ -422,7 +423,9 @@ class Simulator:
             self._cached_static_key = static_key
             self._cached_guidance_key = guidance_key
         # 新预测与缓存复用都要根据当前真实状态复核即将执行的一步。
-        validate_execution_prefix(frame.states_global, joint_trajectory, frame.static_obstacles_global)
+        # 采样和执行前缀共享一个开关，静态障碍物与有效性检查独立保留。
+        validate_execution_prefix(frame.states_global, joint_trajectory, frame.static_obstacles_global,
+                                  check_background_pairs=bool(getattr(self.cfg.sim, "background_pair_check_enabled", False)))
         self.inject_joint_trajectory(joint_trajectory)
         # 候选轨迹只作为帧渲染证据，始终从联合预测元数据读取，不能影响车辆状态注入。
         self.latest_diffusion_candidate_trajectories = joint_trajectory.metadata.get(

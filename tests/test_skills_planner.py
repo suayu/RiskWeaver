@@ -105,10 +105,12 @@ def test_precheck_and_final_validation_agree_and_are_rotation_invariant():
     np.testing.assert_allclose(a['metrics']['aligned_ego_distance_m'],b['metrics']['aligned_ego_distance_m'],atol=1e-9)
 
 
-def test_background_overlap_never_published():
+def test_background_overlap_filtered_only_when_enabled():
     env,p,engine=setup(expansion=True)
     env.data_dict['agent'][-1]=np.vstack([env.data_dict['agent'][-1],env.data_dict['agent'][-1]])
     env.agent_active=np.array([True,True])
+    assert engine.build_context(env,env.get_state_for_planning(),p)['candidates']
+    env.cfg=NS(sim=NS(background_pair_check_enabled=True))
     assert not engine.build_context(env,env.get_state_for_planning(),p)['candidates']
 
 

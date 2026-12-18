@@ -86,14 +86,15 @@ class GeometryTests(unittest.TestCase):
     def test_select_safe_joint_candidate(self):
         pos = np.zeros((2,2,2,2))
         pos[1,1,:,1] = 5
-        safe = safe_joint_candidates(pos,np.zeros((2,2,2,1)),np.tile(np.eye(3),(2,1,1)),np.array([[4.,2.],[4.,2.]]))
+        safe = safe_joint_candidates(pos,np.zeros((2,2,2,1)),np.tile(np.eye(3),(2,1,1)),np.array([[4.,2.],[4.,2.]]),check_background_pairs=True)
         self.assertEqual(safe.tolist(),[False,True])
 
     def test_midpoint_crossing_is_rejected(self):
         pos = np.zeros((2,1,2,2))
         pos[0,0,:,0] = [-5,5]
         pos[1,0,:,0] = [5,-5]
-        safe = safe_joint_candidates(pos,np.zeros((2,1,2,1)),np.tile(np.eye(3),(2,1,1)),np.array([[2.,1.],[2.,1.]]))
+        safe = safe_joint_candidates(pos,np.zeros((2,1,2,1)),np.tile(np.eye(3),(2,1,1)),np.array([[2.,1.],[2.,1.]]),check_background_pairs=True)
+        self.assertTrue(safe_joint_candidates(pos,np.zeros((2,1,2,1)),np.tile(np.eye(3),(2,1,1)),np.array([[2.,1.],[2.,1.]]))[0])
         self.assertFalse(safe[0])
 
     def test_transforms_and_nonfinite(self):

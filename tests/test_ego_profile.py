@@ -139,6 +139,9 @@ def test_candidate_rejects_background_overlap_and_static():
     env = environment()
     env.data_dict['agent'][-1] = np.repeat(env.data_dict['agent'][-1],2,axis=0)
     env.agent_active = np.array([True,True])
+    # 配置缺省时不因背景车重叠淘汰候选，显式启用后仍可复现旧行为。
+    assert pipeline().context(env,.5)['candidates']
+    env.cfg=NS(sim=NS(background_pair_check_enabled=True))
     context = pipeline().context(env,.5)
     assert not context['candidates'] and context['candidate_rejections'].get('background_margin')
     env = environment()

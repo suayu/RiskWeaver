@@ -17,3 +17,12 @@
 按请求编号关联注入、执行和撤销。首帧被拒记为 `not_executed` 并退回该窗口的尝试次数。已推进后中断记为 `interrupted`。两者均撤销当前窗口，保留失败原因，回退帧不能继续推进旧动作。三秒到期只触发复评。模型确认完成还要求有实际回读。剩余动作和实测偏差随下一次查询传给模型。没有可见对象时不消耗请求，协议修复计入同一预算。
 
 回归可运行 `python -m pytest -q tests/test_llm_motion.py tests/test_multicycle_skills.py tests/test_generator_wiring_unit.py tests/test_skills_planner.py`。
+
+## 背景车几何筛查
+
+RiskWeaver 在默认配置和缺少配置字段时都关闭背景车之间的几何拒绝。若需要复现实验，可显式设置 `sim.background_pair_check_enabled=true`。该项独立于 `sim.joint_trajectory_gate_enabled`。原有总开关只控制部分联合审计和执行前复核，无法单独控制采样器。
+
+- 关闭时，Diffusion 不因背景车对在预测点或中点的有向矩形重叠淘汰联合样本。仿真器首步、E1 复核和旧版候选的车对间距判断同步关闭。
+- 开启时，按原规则恢复复核。其他联合审计的强制性仍由原有总开关决定。独立 STRIVE 基线和离线诊断仍显式执行原几何审计。
+- 数值有效性、首点、静态物体检查与自车碰撞记账独立保留。实际背景车接触仍可在日志中分析，不能作为自车碰撞。此开关不改训练权重、引导损失或评分定义。
+- 结果中检查 `background_pair_check_enabled`，同时核对 Diffusion 预测的同名元数据。旧版本缺少此字段时应按当时实际代码核查。
